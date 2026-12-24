@@ -1,0 +1,6 @@
+.legacy/
+*.exe
+*.pdb
+/bin/
+/obj/
+/优化目录.txt
