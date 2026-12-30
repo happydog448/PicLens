@@ -166,6 +166,9 @@ internal sealed class Desk : StudioWindow
     readonly ToolTip keyHints=new ToolTip();
     readonly NotifyIcon tray = new NotifyIcon();
     readonly PopupMenu trayMenu=new PopupMenu();
+    readonly System.Windows.Forms.Timer revealTimer=new System.Windows.Forms.Timer {Interval=15};
+    Rectangle revealTargetBounds;
+    int revealStartY,revealFrame;
     Bitmap recent;
     CaptureTranslationWindow latestTranslation;
     HelpDialog helpDialog;
@@ -243,7 +246,10 @@ internal sealed class Desk : StudioWindow
         tray.Icon=Icon;
         tray.Text="截图台 · PicLens";
         tray.ContextMenuStrip=trayMenu;
-        tray.DoubleClick+=delegate { Reveal(); };
+        tray.MouseClick+=delegate(object sender, MouseEventArgs e) {
+            if(e.Button==MouseButtons.Left && IsHandleCreated) BeginInvoke((Action)Reveal);
+        };
+        revealTimer.Tick+=delegate { AnimateReveal(); };
         tray.Visible=true;
         using(var g=CreateGraphics()){
             float s=Studio.Scale(g);
@@ -427,7 +433,42 @@ internal sealed class Desk : StudioWindow
         }
         base.WndProc(ref m);
     }
-    void Reveal() { Show(); WindowState=FormWindowState.Normal; Activate(); }
+    void Reveal()
+    {
+        if(IsDisposed || exiting)return;
+        bool animate=!Visible || WindowState==FormWindowState.Minimized;
+        if(!Visible)Opacity=0;
+        Show();
+        WindowState=FormWindowState.Normal;
+        Activate();
+        if(animate)BeginReveal();
+    }
+    void BeginReveal()
+    {
+        revealTimer.Stop();
+        revealFrame=0;
+        revealTargetBounds=Bounds;
+        int offset=Math.Max(4,(int)Math.Round(DeviceDpi*7/96f));
+        revealStartY=revealTargetBounds.Y+offset;
+        SetBounds(revealTargetBounds.X,revealStartY,revealTargetBounds.Width,revealTargetBounds.Height);
+        Opacity=0;
+        revealTimer.Start();
+    }
+    void AnimateReveal()
+    {
+        const int frames=12;
+        revealFrame++;
+        double progress=Math.Min(1.0,revealFrame/(double)frames);
+        double eased=1-Math.Pow(1-progress,3);
+        int y=revealTargetBounds.Y+(int)Math.Round((1-eased)*(revealStartY-revealTargetBounds.Y));
+        SetBounds(revealTargetBounds.X,y,revealTargetBounds.Width,revealTargetBounds.Height);
+        Opacity=eased;
+        if(progress>=1){
+            revealTimer.Stop();
+            Bounds=revealTargetBounds;
+            Opacity=1;
+        }
+    }
     protected override void SetVisibleCore(bool value)
     {
         if(value && StartInTray){
@@ -445,7 +486,7 @@ internal sealed class Desk : StudioWindow
         }
         if(helpDialog!=null)helpDialog.Close();
         if(historyWindow!=null && !historyWindow.IsDisposed) historyWindow.Close();
-        history.Dispose(); keyHints.Dispose(); tray.Dispose(); trayMenu.Dispose(); if(recent!=null) recent.Dispose(); base.OnFormClosing(e);
+        history.Dispose(); keyHints.Dispose(); revealTimer.Stop(); revealTimer.Dispose(); tray.Dispose(); trayMenu.Dispose(); if(recent!=null) recent.Dispose(); base.OnFormClosing(e);
     }
     void SetBusy(bool value)
     {
